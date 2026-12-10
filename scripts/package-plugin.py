@@ -24,7 +24,7 @@ entries = {
     "mcp.json": compact_json(json.loads((root / "mcp.json").read_text(encoding="utf-8"))),
     **{
         name: (root / name).read_bytes()
-        for name in ("assets/launchcheck.svg", "skills/review-readiness/SKILL.md")
+        for name in ("assets/launchcheck.png", "skills/review-readiness/SKILL.md")
     },
 }
 

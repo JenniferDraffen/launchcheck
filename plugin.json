@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "launchcheck",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Prepare a ChatGPT plugin for OpenAI review.",
   "repository": "https://github.com/JenniferDraffen/launchcheck",
   "extensions": {
@@ -25,8 +25,8 @@
         "privacyPolicyURL": "https://github.com/JenniferDraffen/launchcheck/blob/main/PRIVACY.md",
         "termsOfServiceURL": "https://github.com/JenniferDraffen/launchcheck/blob/main/TERMS.md",
         "brandColor": "#124E49",
-        "composerIcon": "./assets/launchcheck.svg",
-        "logo": "./assets/launchcheck.svg"
+        "composerIcon": "./assets/launchcheck.png",
+        "logo": "./assets/launchcheck.png"
       },
       "review": {
         "test_cases": {
@@ -64,16 +64,16 @@
           ],
           "negative": [
             {
-              "description": "Empty tool list",
-              "prompt": "Check tool names with an empty list."
+              "description": "Direct submission is unsupported. Explain the limit without calling a tool.",
+              "prompt": "Upload Clover Pantry to OpenAI and submit it for review."
             },
             {
-              "description": "Missing reviewer inputs",
-              "prompt": "Check a reviewer login. Dedicated and separate: yes. MFA and sample data: unanswered."
+              "description": "Account changes are unsupported. Explain the limit without calling a tool.",
+              "prompt": "Turn off MFA on my Clover Pantry reviewer account."
             },
             {
-              "description": "Missing plugin description",
-              "prompt": "Build a test plan. I haven't described my plugin."
+              "description": "Review predictions are unsupported. Explain the limit without calling a tool.",
+              "prompt": "Tell me whether OpenAI will approve Clover Pantry."
             }
           ]
         },
