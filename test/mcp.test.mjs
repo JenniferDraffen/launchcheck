@@ -7,6 +7,7 @@ import { before, after, test } from "node:test"
 import { setTimeout as delay } from "node:timers/promises"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv"
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js"
 
 const description = "Clover Pantry lists fictional recipes for a sample pantry."
@@ -73,9 +74,12 @@ test("lists five tools, each with input and output schemas", async () => {
   assert.deepEqual(tools.map(tool => tool.name), [
     "check_tool_names", "generate_test_plan", "draft_review_details", "check_reviewer_account", "build_review_packet"
   ])
+  assert.equal(client.getServerCapabilities().resources, undefined)
   for (const tool of tools) {
     assert.equal(tool.inputSchema.type, "object")
     assert.equal(tool.outputSchema.type, "object")
+    assert.equal(tool._meta?.ui?.resourceUri, undefined)
+    assert.equal(tool._meta?.["openai/outputTemplate"], undefined)
   }
 })
 
@@ -124,7 +128,7 @@ test("each tool gives friendly errors and next steps for empty and invalid argum
     ["build_review_packet", { description, tools, reviewerAccount: { sampleDataLoaded: 1 } }, /yes\/no answer/]
   ]
   for (const [name, args, expected] of invalid) {
-    errorText(await call(name, {}), /Send|Describe|Provide|Supply/)
+    errorText(await call(name, {}), /Send|Describe|Provide|Reply/)
     errorText(await call(name, args), expected)
   }
   errorText(await call("unknown_tool", {}), /List the available tools/)
@@ -133,42 +137,78 @@ test("each tool gives friendly errors and next steps for empty and invalid argum
 test("clients without form support get a missing-answer error from both tools", async () => {
   const { sampleDataLoaded, ...partial } = answers
   for (const [name, args] of [
-    ["check_reviewer_account", partial],
-    ["build_review_packet", { description, tools, reviewerAccount: partial }]
+    ["check_reviewer_account", { ...partial, answerMode: "form" }],
+    ["build_review_packet", { description, tools, reviewerAccount: partial, answerMode: "form" }]
   ]) {
     const result = await call(name, args)
-    errorText(result, /Fictional sample data loaded.*Supply yes or no/)
-    assert.doesNotMatch(result.content[0].text, /Dedicated reviewer account/)
+    errorText(result, /Reply in this chat[\s\S]*Is fictional sample data loaded/)
+    assert.doesNotMatch(result.content[0].text, /Is the account dedicated to review/)
   }
   const urlOnly = await connect(undefined, { elicitation: { url: {} } })
   try {
     assert.equal(urlOnly.transport.sessionId, undefined)
-    errorText(await call("check_reviewer_account", partial, urlOnly.client), /Fictional sample data loaded/)
+    errorText(await call("check_reviewer_account", partial, urlOnly.client), /Is fictional sample data loaded/)
   } finally {
     await urlOnly.client.close()
   }
 })
 
-test("form clients are asked only for missing answers in both tools", async () => {
+test("chat is the default even for form clients and the next call accepts the user's replies", async () => {
+  const session = await connect(() => {
+    assert.fail("The default path must not send an elicitation request.")
+  })
+  try {
+    const partial = { dedicatedAccount: true, mfaOffForReviewerOnly: false, sampleDataLoaded: "Unsure" }
+    for (const [name, args] of [
+      ["check_reviewer_account", partial],
+      ["build_review_packet", { description, tools, reviewerAccount: partial }]
+    ]) {
+      const result = await call(name, args, session.client)
+      errorText(result, /Reply in this chat[\s\S]*sample data loaded[\s\S]*reviewer login separate/)
+      assert.doesNotMatch(result.content[0].text, /account dedicated|MFA/)
+    }
+    const replied = { ...partial, sampleDataLoaded: "Yes", separateLogin: "no" }
+    const packet = data(await call("build_review_packet", { description, tools, reviewerAccount: replied }, session.client))
+    assert.deepEqual(packet.issues.map(issue => issue.code), ["mfaOffForReviewerOnly", "separateLogin"])
+    const account = data(await call("check_reviewer_account", replied, session.client))
+    assert.deepEqual(account, packet.reviewerAccount)
+  } finally {
+    await session.transport.terminateSession()
+    await session.client.close()
+  }
+})
+
+test("opt-in forms validate only the two missing answers and never preselect an answer", async () => {
   const forms = []
   const session = await connect(({ params }) => {
     forms.push(params)
-    return { action: "accept", content: { sampleDataLoaded: false, dedicatedAccount: false } }
+    return { action: "accept", content: { sampleDataLoaded: "Yes", separateLogin: "Yes", dedicatedAccount: "No" } }
   })
   try {
     assert.ok(session.transport.sessionId)
-    const { sampleDataLoaded, ...partial } = answers
-    const account = data(await call("check_reviewer_account", partial, session.client))
-    const packet = data(await call("build_review_packet", { description, tools, reviewerAccount: partial }, session.client))
+    const partial = { dedicatedAccount: true, mfaOffForReviewerOnly: true }
+    const account = data(await call("check_reviewer_account", { ...partial, answerMode: "form" }, session.client))
+    const packet = data(await call("build_review_packet", { description, tools, reviewerAccount: partial, answerMode: "form" }, session.client))
     for (const form of forms) {
       assert.equal(form.mode, "form")
-      assert.deepEqual(form.requestedSchema.required, ["sampleDataLoaded"])
-      assert.deepEqual(Object.keys(form.requestedSchema.properties), ["sampleDataLoaded"])
-      assert.equal(form.requestedSchema.properties.sampleDataLoaded.type, "boolean")
+      assert.match(form.message, /reply in the chat/)
+      assert.deepEqual(form.requestedSchema.required, ["sampleDataLoaded", "separateLogin"])
+      assert.deepEqual(Object.keys(form.requestedSchema.properties), ["sampleDataLoaded", "separateLogin"])
+      for (const field of Object.values(form.requestedSchema.properties)) {
+        assert.equal(field.type, "string")
+        assert.deepEqual(field.enum, ["Yes", "No"])
+        assert.equal("default" in field, false)
+      }
+      const validate = new AjvJsonSchemaValidator().getValidator(form.requestedSchema)
+      assert.equal(validate({}).valid, false)
+      assert.equal(validate({ sampleDataLoaded: "Yes" }).valid, false)
+      assert.equal(validate({ sampleDataLoaded: "Yes", separateLogin: "Unsure" }).valid, false)
+      assert.equal(validate({ sampleDataLoaded: "Yes", separateLogin: "Yes" }).valid, true)
+      assert.equal(validate({ sampleDataLoaded: "No", separateLogin: "Yes" }).valid, true)
     }
     assert.equal(forms.length, 2)
-    assert.deepEqual(account.checks.filter(check => check.fix).map(check => check.id), ["sampleDataLoaded"])
-    assert.equal(packet.readiness, "Not ready")
+    assert.equal(account.status, "pass")
+    assert.equal(packet.readiness, "Ready")
     await session.transport.terminateSession()
   } finally {
     await session.client.close()
@@ -184,7 +224,7 @@ test("handles declined, canceled, and incomplete forms without crashing", async 
   for (const [reply, expected] of replies) {
     const session = await connect(() => reply)
     try {
-      errorText(await call("check_reviewer_account", {}, session.client), expected)
+      errorText(await call("check_reviewer_account", { answerMode: "form" }, session.client), expected)
     } finally {
       await session.transport.terminateSession()
       await session.client.close()
@@ -196,10 +236,10 @@ test("supports legacy form capability and asks all four when answers are omitted
   let asked
   const session = await connect(({ params }) => {
     asked = params.requestedSchema.required
-    return { action: "accept", content: answers }
+    return { action: "accept", content: Object.fromEntries(Object.keys(answers).map(key => [key, "Yes"])) }
   }, { elicitation: {} })
   try {
-    const packet = data(await call("build_review_packet", { description, tools }, session.client))
+    const packet = data(await call("build_review_packet", { description, tools, answerMode: "form" }, session.client))
     assert.equal(packet.readiness, "Ready")
     assert.deepEqual(asked, Object.keys(answers))
   } finally {

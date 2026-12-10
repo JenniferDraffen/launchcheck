@@ -28,7 +28,9 @@ Choose **Streamable HTTP**, enter the endpoint, connect, then use **Tools → Li
 
 The app fits the Hobby plan for eligible personal, non-commercial use subject to Vercel’s usage limits. The endpoint uses POST for MCP tool calls. GET returns HTTP 405, and DELETE closes an active form session. LaunchCheck returns the same JSON data in MCP `structuredContent` and in a text fallback for clients.
 
-Clients that advertise form elicitation use a short-lived MCP session. The server sends one form per call with only the unanswered questions. Sessions live in the server process, so form requests and replies must reach the same instance. On Vercel, a cold start or instance change can interrupt a form session. If this happens, reconnect and include all four answers in the call. Connections without form support are stateless and receive a plain-English tool error that identifies any missing answers.
+If reviewer-account answers are missing, LaunchCheck asks only those questions in plain chat. Answer Yes or No in your next message. The client should call the same tool again with the new answers and the answers already supplied. The tools accept booleans or yes/no text. Omitted answers and “Unsure” remain unanswered.
+
+Clients that advertise form elicitation can explicitly set `answerMode: "form"` on either reviewer-account tool. The MCP form has a required Yes/No choice for each missing answer, with no preselected answers. If the form stalls, reply in chat. Form sessions live in the server process, so a Vercel cold start or instance change can interrupt them. The default chat flow works without a form session.
 
 The root `plugin.json` sets the packaged plugin's default prompt under `extensions.com.openai.interface`.
 
@@ -39,7 +41,7 @@ The root `plugin.json` sets the packaged plugin's default prompt under `extensio
 | `check_tool_names` | `tools`, a list of `{name, description}` objects | Counts and per-tool findings with reasons and fixes |
 | `generate_test_plan` | `description`, with an optional fictional `sampleRequest` | Five positive and three negative prompts each for web and mobile, with expected results |
 | `draft_review_details` | `description` and `testPlan`, the structured result from the previous tool | Review details, a short reviewer note, and a reminder to fill in reviewer setup |
-| `check_reviewer_account` | Four yes/no answers as booleans. Omit answers to request a form. | Overall pass/fail, plus each check and a fix for any failed item |
+| `check_reviewer_account` | Four yes/no answers. Omit unknown answers to get a follow-up in chat. | Overall pass/fail, plus each check and a fix for any failed item |
 | `build_review_packet` | `description`, `tools`, optional `sampleRequest`, and known answers inside `reviewerAccount` | Readiness, issues and fixes, the web/mobile test plan, draft Review details, and reviewer note |
 
 Example inputs for the fictional **Clover Pantry** app:

@@ -7,7 +7,25 @@ export const reviewerAnswers = z.object({
   separateLogin: z.boolean().describe("Is the reviewer login separate from your own email?")
 })
 
-export const partialReviewerAnswers = reviewerAnswers.partial()
+const answerInput = z.union([z.boolean(), z.enum(["yes", "no", "unsure", "Yes", "No", "Unsure"])])
+
+export const partialReviewerAnswers = z.object({
+  dedicatedAccount: answerInput.optional().describe(reviewerAnswers.shape.dedicatedAccount.description!),
+  mfaOffForReviewerOnly: answerInput.optional().describe(reviewerAnswers.shape.mfaOffForReviewerOnly.description!),
+  sampleDataLoaded: answerInput.optional().describe(reviewerAnswers.shape.sampleDataLoaded.description!),
+  separateLogin: answerInput.optional().describe(reviewerAnswers.shape.separateLogin.description!)
+})
+
+export function normalizeAnswers(answers: z.infer<typeof partialReviewerAnswers>): Partial<ReviewerAnswers> {
+  const normalized: Partial<ReviewerAnswers> = {}
+  for (const key of answerKeys) {
+    const value = answers[key]
+    if (typeof value === "boolean") normalized[key] = value
+    if (value === "yes" || value === "Yes") normalized[key] = true
+    if (value === "no" || value === "No") normalized[key] = false
+  }
+  return normalized
+}
 export type ReviewerAnswers = z.infer<typeof reviewerAnswers>
 type AnswerKey = keyof ReviewerAnswers
 

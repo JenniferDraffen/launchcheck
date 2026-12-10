@@ -11,7 +11,7 @@ import {
   type Tool
 } from "@modelcontextprotocol/sdk/types.js"
 import { z } from "zod"
-import { answerKeys, answerLabel, checkReviewerAccount, partialReviewerAnswers, reviewerAnswers } from "./account"
+import { answerKeys, answerLabel, checkReviewerAccount, normalizeAnswers, partialReviewerAnswers, reviewerAnswers } from "./account"
 import { checkToolNames } from "./names"
 import { descriptionSchema, draftReviewDetails, generateTestPlan, testPlanSchema } from "./review"
 
@@ -49,6 +49,11 @@ const accountResultsSchema = z.object({
 const sampleRequestSchema = z.string().trim().min(1).max(800).optional()
   .describe("Optional prompt for a concrete happy-path scenario using fictional data.")
 
+const answerModeSchema = z.enum(["chat", "form"]).optional()
+  .describe("Defaults to chat. Set to form only when the user explicitly asks for an MCP form.")
+const formAnswerSchema = z.enum(["Yes", "No"])
+const answerInstructions = "If answers are missing, ask the questions in plain chat and wait for the user's reply. Call this tool again with both the earlier answers and the new answers. Use true or false, or explicit yes/no text. Omit unknown answers. Use an MCP form only if the user asks for one."
+
 function toolError(message: string): CallToolResult {
   return { isError: true, content: [{ type: "text", text: message }] }
 }
@@ -64,6 +69,7 @@ function describeIssues(issues: z.ZodError["issues"]) {
       const label = expected[issue.expected as keyof typeof expected] ?? issue.expected
       return `${field} needs ${label}.`
     }
+    if (issue.code === "invalid_union") return `${field} needs a yes/no answer (true or false).`
     if (issue.code === "too_small" || issue.code === "too_big") {
       const limit = issue.code === "too_small"
         ? `at least ${issue.minimum}`
@@ -109,22 +115,30 @@ class MissingAnswers extends Error {}
 export function createServer() {
   const server = new Server({ name: "launchcheck", version: "1.0.0" }, { capabilities: { tools: {} } })
 
-  async function completeAnswers(answers: z.infer<typeof partialReviewerAnswers>, context: CallContext) {
+  async function completeAnswers(
+    input: z.infer<typeof partialReviewerAnswers>,
+    answerMode: z.infer<typeof answerModeSchema>,
+    context: CallContext
+  ) {
+    const answers = normalizeAnswers(input)
     const missing = answerKeys.filter(key => answers[key] === undefined)
     if (missing.length === 0) return reviewerAnswers.parse(answers)
 
-    const nextStep = `Still needed: ${missing.map(answerLabel).join("; ")}. Supply yes or no for each and retry.`
+    const questions = missing.map((key, index) => `${index + 1}. ${reviewerAnswers.shape[key].description}`).join("\n")
+    const nextStep = `Reply in this chat with Yes or No for each question below. Then LaunchCheck can retry using your earlier answers and your reply.\n${questions}`
+    if (answerMode !== "form") throw new MissingAnswers(nextStep)
     if (!context.sessionId) {
       throw new MissingAnswers(`This connection can't display the reviewer-account form. ${nextStep}`)
     }
 
     const params: ElicitRequestFormParams = {
       mode: "form",
-      message: "Answer the remaining reviewer-account questions.",
+      message: `Select Yes or No for each question. If the form won't submit, reply in the chat with your answers.\n${questions}`,
       requestedSchema: {
         type: "object",
         properties: Object.fromEntries(missing.map(key => [key, {
-          type: "boolean",
+          type: "string",
+          enum: formAnswerSchema.options,
           title: answerLabel(key),
           description: reviewerAnswers.shape[key].description
         }])),
@@ -139,12 +153,13 @@ export function createServer() {
       })
       if (reply.action === "accept") {
         const supplied = reply.content ?? {}
-        const complete = reviewerAnswers.safeParse({
-          ...answers,
-          ...Object.fromEntries(missing.map(key => [key, supplied[key]]))
-        })
-        if (complete.success) return complete.data
-        throw new MissingAnswers(`The form response was incomplete or invalid. ${nextStep}`)
+        const pending = { ...answers }
+        for (const key of missing) {
+          const answer = formAnswerSchema.safeParse(supplied[key])
+          if (!answer.success) throw new MissingAnswers(`The form response was incomplete or invalid. ${nextStep}`)
+          pending[key] = answer.data === "Yes"
+        }
+        return reviewerAnswers.parse(pending)
       }
       const reason = reply.action === "decline" ? "The form was declined." : "The form was canceled."
       throw new MissingAnswers(`${reason} ${nextStep}`)
@@ -182,19 +197,20 @@ export function createServer() {
     defineTool({
       name: "check_reviewer_account",
       title: "Check reviewer account readiness",
-      description: "Check four yes/no answers about a reviewer login. Omit an unknown answer to request a form when supported."
-    }, partialReviewerAnswers, accountResultsSchema,
+      description: `Check four yes/no answers about a reviewer login. ${answerInstructions}`
+    }, partialReviewerAnswers.extend({ answerMode: answerModeSchema }), accountResultsSchema,
     "Answer the reviewer-account questions as true for yes or false for no.",
-    async (answers, context) => checkReviewerAccount(await completeAnswers(answers, context))),
+    async ({ answerMode, ...answers }, context) => checkReviewerAccount(await completeAnswers(answers, answerMode, context))),
 
     defineTool({
       name: "build_review_packet",
       title: "Build a review packet",
-      description: "Check whether a plugin is ready for OpenAI review and prepare a test plan, Review details, and a reviewer note in one call."
+      description: `Check whether a plugin is ready for OpenAI review and prepare a test plan, Review details, and a reviewer note in one call. ${answerInstructions}`
     }, z.object({
       description: descriptionSchema,
       tools: toolsSchema,
       reviewerAccount: partialReviewerAnswers.optional(),
+      answerMode: answerModeSchema,
       sampleRequest: sampleRequestSchema
     }), draftSchema.extend({
       readiness: z.enum(["Ready", "Not ready"]),
@@ -207,8 +223,8 @@ export function createServer() {
       testPlan: testPlanSchema
     }),
     "Provide the plugin description, tool names and descriptions, and any reviewer-account answers you know.",
-    async ({ description, tools, reviewerAccount, sampleRequest }, context) => {
-      const answers = await completeAnswers(reviewerAccount ?? {}, context)
+    async ({ description, tools, reviewerAccount, sampleRequest, answerMode }, context) => {
+      const answers = await completeAnswers(reviewerAccount ?? {}, answerMode, context)
       const account = checkReviewerAccount(answers)
       const toolNames = checkToolNames(tools)
       const testPlan = generateTestPlan(description, sampleRequest)
