@@ -75,6 +75,12 @@ Copy the resulting web and mobile arrays into `testPlan` and pass it with the sa
 
 The example fails the sample data check. To build a packet in one call, combine the description and tool list above and put the four answers inside `reviewerAccount`. A packet is marked Ready when the tool-name and reviewer-account checks have no findings. Run the test plan and complete the reviewer setup in the draft before submitting. The checklist uses self-reported answers and does not attempt a login. Use fictional examples and keep credentials out of LaunchCheck tool inputs. The name checks are heuristic and the review text is a draft.
 
+## Draft upload
+
+Download `dist/launchcheck-plugin.zip` from GitHub or rebuild it with `python3 scripts/package-plugin.py`. The archive contains the portal manifests, listing icon, and review-readiness skill. It points to the public Vercel MCP endpoint with no authentication.
+
+Upload the ZIP in the [OpenAI plugin portal](https://platform.openai.com/plugins) to create a draft. The manifest includes five positive and three negative review cases. The portal handles domain verification and its own checks after upload. Add a reviewer-accessible video walkthrough before submitting for review.
+
 ## Test
 
 Run `npm test` to build the production server and exercise it over Streamable HTTP with the official MCP client. Run `npm run typecheck` to check TypeScript separately.

@@ -1,16 +1,97 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "launchcheck",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Prepare a ChatGPT plugin for OpenAI review.",
   "repository": "https://github.com/JenniferDraffen/launchcheck",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "LaunchCheck",
-        "shortDescription": "Prepare a ChatGPT plugin for OpenAI review.",
-        "defaultPrompt": ["Check if my plugin is ready for OpenAI review."]
+        "shortDescription": "Prepare plugins for review",
+        "defaultPrompt": [
+          "Check if my plugin is ready for OpenAI review."
+        ],
+        "longDescription": "Check tools and reviewer accounts. Draft test plans and review details.",
+        "developerName": "Jennifer Draffen",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Review tool names",
+          "Generate test prompts",
+          "Draft review details"
+        ],
+        "websiteURL": "https://github.com/JenniferDraffen/launchcheck",
+        "supportURL": "https://github.com/JenniferDraffen/launchcheck/issues",
+        "privacyPolicyURL": "https://github.com/JenniferDraffen/launchcheck/blob/main/PRIVACY.md",
+        "termsOfServiceURL": "https://github.com/JenniferDraffen/launchcheck/blob/main/TERMS.md",
+        "brandColor": "#124E49",
+        "composerIcon": "./assets/launchcheck.svg",
+        "logo": "./assets/launchcheck.svg"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Flag a vague name",
+              "prompt": "Check process_data: 'Handles data.'",
+              "tools_triggered": "check_tool_names",
+              "expected_behavior": "Flag the vague name and suggest a fix."
+            },
+            {
+              "description": "Build a test plan",
+              "prompt": "Make a test plan for Clover Pantry, a fictional recipe search app.",
+              "tools_triggered": "generate_test_plan",
+              "expected_behavior": "Return 5 positive and 3 negative prompts per platform."
+            },
+            {
+              "description": "Draft review details",
+              "prompt": "Make a test plan for Clover Pantry, a fictional recipe search app, then draft its Review details.",
+              "tools_triggered": "generate_test_plan, draft_review_details",
+              "expected_behavior": "Include the plan, reviewer note, and setup placeholder."
+            },
+            {
+              "description": "Check a reviewer account",
+              "prompt": "Check a fictional reviewer login: dedicated yes, MFA off only for it yes, sample data no, separate login yes.",
+              "tools_triggered": "check_reviewer_account",
+              "expected_behavior": "Fail only the sample data check and give a fix."
+            },
+            {
+              "description": "Build a packet",
+              "prompt": "Build a packet for fictional recipe app Clover Pantry. list_pantry_recipes lists recipes from the sample pantry. All four reviewer answers are yes.",
+              "tools_triggered": "build_review_packet",
+              "expected_behavior": "Return Ready with a plan and draft."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Empty tool list",
+              "prompt": "Check tool names with an empty list."
+            },
+            {
+              "description": "Missing reviewer inputs",
+              "prompt": "Check a reviewer login. Dedicated and separate: yes. MFA and sample data: unanswered."
+            },
+            {
+              "description": "Missing plugin description",
+              "prompt": "Build a test plan. I haven't described my plugin."
+            }
+          ]
+        },
+        "commerce": false
+      },
+      "publication": {
+        "release_notes": "Initial draft package."
       }
     }
-  }
+  },
+  "author": {
+    "name": "Jennifer Draffen",
+    "url": "https://github.com/JenniferDraffen"
+  },
+  "homepage": "https://github.com/JenniferDraffen/launchcheck",
+  "keywords": [
+    "plugin-review",
+    "mcp",
+    "test-plan"
+  ]
 }
