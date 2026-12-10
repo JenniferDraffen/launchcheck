@@ -1,6 +1,6 @@
 # LaunchCheck
 
-LaunchCheck helps developers prepare a ChatGPT app for OpenAI review. It is a TypeScript Next.js app with a stateless Streamable HTTP endpoint at `/mcp`, powered by the official Model Context Protocol SDK. It uses local rules and templates. No model API key, database, or environment variables are required.
+LaunchCheck helps developers prepare a ChatGPT app for OpenAI review. It is a TypeScript Next.js app with a Streamable HTTP endpoint at `/mcp`, powered by the official Model Context Protocol SDK. It uses local rules and templates. No model API key, database, or environment variables are required.
 
 ## Run locally
 
@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Connect an MCP client to `http://localhost:3000/mcp` using **Streamable HTTP**. To try the four tools in MCP Inspector, run:
+Connect an MCP client to `http://localhost:3000/mcp` using **Streamable HTTP**. To try the five tools in MCP Inspector, run:
 
 ```sh
 npx @modelcontextprotocol/inspector
@@ -26,7 +26,11 @@ Choose **Streamable HTTP**, enter the endpoint, connect, then use **Tools → Li
 3. Deploy and copy the production HTTPS URL. Append `/mcp` to it. Confirm that the production endpoint is reachable without Vercel Deployment Protection.
 4. Verify the production URL using MCP Inspector. In ChatGPT, enable developer mode if available in your workspace, then create a custom app with the HTTPS MCP URL and **No authentication**. Connect the app and try a request such as “Use LaunchCheck to check the tool name `process_data` with the description ‘Handles data.’”
 
-The app fits the Hobby plan for eligible personal, non-commercial use subject to Vercel’s usage limits. The endpoint is stateless, uses POST, and returns HTTP 405 for GET and DELETE. A browser GET is therefore not a connection test. LaunchCheck uses the same JSON data in MCP `structuredContent` and in a text fallback for clients.
+The app fits the Hobby plan for eligible personal, non-commercial use subject to Vercel’s usage limits. The endpoint uses POST for MCP tool calls. GET returns HTTP 405, and DELETE closes an active form session. LaunchCheck returns the same JSON data in MCP `structuredContent` and in a text fallback for clients.
+
+Clients that advertise form elicitation use a short-lived MCP session. The server sends one form per call with only the unanswered questions. Sessions live in the server process, so form requests and replies must reach the same instance. On Vercel, a cold start or instance change can interrupt a form session. If this happens, reconnect and include all four answers in the call. Connections without form support are stateless and receive a plain-English tool error that identifies any missing answers.
+
+The root `plugin.json` sets the packaged plugin's default prompt under `extensions.com.openai.interface`.
 
 ## Tools and fictional examples
 
@@ -35,7 +39,8 @@ The app fits the Hobby plan for eligible personal, non-commercial use subject to
 | `check_tool_names` | `tools`, a list of `{name, description}` objects | Counts and per-tool findings with reasons and fixes |
 | `generate_test_plan` | `description`, with an optional fictional `sampleRequest` | Five positive and three negative prompts each for web and mobile, with expected results |
 | `draft_review_details` | `description` and `testPlan`, the structured result from the previous tool | Review details, a short reviewer note, and a reminder to fill in reviewer setup |
-| `check_reviewer_account` | Four yes/no answers as booleans | Overall pass/fail, plus each check and a fix for any failed item |
+| `check_reviewer_account` | Four yes/no answers as booleans. Omit answers to request a form. | Overall pass/fail, plus each check and a fix for any failed item |
+| `build_review_packet` | `description`, `tools`, optional `sampleRequest`, and known answers inside `reviewerAccount` | Readiness, issues and fixes, the web/mobile test plan, draft Review details, and reviewer note |
 
 Example inputs for the fictional **Clover Pantry** app:
 
@@ -66,10 +71,14 @@ Copy the resulting web and mobile arrays into `testPlan` and pass it with the sa
 }
 ```
 
-The example fails the sample data check. The checklist uses self-reported answers and does not attempt a login. Use fictional examples and keep credentials out of LaunchCheck tool inputs. The name checks are heuristic and the review text is a draft.
+The example fails the sample data check. To build a packet in one call, combine the description and tool list above and put the four answers inside `reviewerAccount`. A packet is marked Ready when the tool-name and reviewer-account checks have no findings. Run the test plan and complete the reviewer setup in the draft before submitting. The checklist uses self-reported answers and does not attempt a login. Use fictional examples and keep credentials out of LaunchCheck tool inputs. The name checks are heuristic and the review text is a draft.
+
+## Test
+
+Run `npm test` to build the production server and exercise it over Streamable HTTP with the official MCP client. Run `npm run typecheck` to check TypeScript separately.
 
 ## References
 
-- [OpenAI Apps SDK developer documentation](https://developers.openai.com/apps-sdk/)
+- [OpenAI Plugins developer documentation](https://developers.openai.com/plugins/)
 - [Model Context Protocol TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
 - [Vercel Hobby plan](https://vercel.com/docs/plans/hobby)

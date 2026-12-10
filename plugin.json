@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "launchcheck",
+  "version": "1.0.0",
+  "description": "Prepare a ChatGPT plugin for OpenAI review.",
+  "repository": "https://github.com/JenniferDraffen/launchcheck",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "LaunchCheck",
+        "shortDescription": "Prepare a ChatGPT plugin for OpenAI review.",
+        "defaultPrompt": ["Check if my plugin is ready for OpenAI review."]
+      }
+    }
+  }
+}
